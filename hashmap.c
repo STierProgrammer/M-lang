@@ -142,7 +142,7 @@ bool hashmap_remove(hashmap_t *hm, void *key, size_t keysz)
     return false;   
 }
 
-int main()
+int test()
 {
     hashmap_t hm;
     hashmap_init(&hm);
