@@ -6,14 +6,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <stdarg.h>
 #include <ctype.h>
 #include <string.h>
 
 lexer_t lexer = { .row = 0, .col = 0, .src = NULL, .head = NULL };
 
+void error_at(const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    eprintf("%s:%ld:%ld error: ", lexer.curr_file, lexer.row, lexer.col);
+    evprintfln(fmt, args);
+    va_end(args);
+}
+
 bool isoper(int c)
 {
-    return c == '+' || c == '-' || c == '/' || c == '*' || c == '%';
+    return c == '+' || c == '-' || c == '/' || c == '*' || c == '%' || c == '|' || c == '&' || c == '^';
 }
 
 void advance(void)
@@ -64,11 +74,7 @@ token_t next(void)
         while (*lexer.head != '"')
         {
             if (*lexer.head == '\n')
-            {
-                eprintfln("Unclosed string literal!");
-                token.kind = TK_EOF;
-                return token;
-            }
+                goto err;
 
             if (*lexer.head == '\\')
             {
@@ -80,15 +86,17 @@ token_t next(void)
         const char *end = lexer.head;
         
         if (*lexer.head != '"')
-        {
-            eprintfln("Unclosed string literal!");
-            token.kind = TK_EOF;
-            return token;
-        }
+            goto err;
 
         advance();
+        
         token.kind = TK_STRING;
-        token.str = (strview_t){ .len = end - start, .str = start };
+        token.str = mkstrview(start, end - start);
+        
+        return token;
+    err:
+        error_at("Unclosed string literal!");
+        token.kind = TK_EOF;
         return token;
     }
     case '+':
@@ -99,9 +107,20 @@ token_t next(void)
     case '(':
     case ')':
     case '=':
+    case '|':
+    case '&':
+    case '^':
     {
-        token.kind = *lexer.head;
-        advance(); 
+        if (isoper(*lexer.head) && *(lexer.head + 1) == '=')
+        {
+            token.punc = *lexer.head;
+            advance();
+            token.kind = TK_PUNC; 
+            advance();
+        } else {
+            token.kind = *lexer.head;
+            advance();
+        }
         break;
     }
     case '0':
@@ -133,7 +152,7 @@ token_t next(void)
                 base = 2;
                 break;
             default:
-                eprintfln("Unsupported number base");
+                error_at("Invalid number base!");
                 token.kind = TK_EOF;
                 return token;
             }
@@ -185,8 +204,11 @@ token_t next(void)
 token_t peak(void)
 {
     const char *prev_head = lexer.head;
+    size_t prev_row = lexer.row, prev_col = lexer.col;
     token_t token = next();
     lexer.head = prev_head;
+    lexer.col = prev_col;
+    lexer.row = prev_row;
     return token;
 }
 
@@ -198,11 +220,19 @@ void print_node(node_t *node)
         printf("%ld", node->num);
         break;
     }
+    case ND_STR:
+    {
+        printf("\"%.*s\"", (int)node->str.len, node->str.str);
+        break;
+    }
     case ND_DIV:
     case ND_MINUS:
     case ND_MUL:
     case ND_PLUS:
     case ND_MOD:
+    case ND_BITAND:
+    case ND_BITOR:
+    case ND_BITXOR:
     case ND_ASSIGN:
     {
         printf("(");
@@ -224,7 +254,8 @@ int main(int argc, char *argv[])
 {
     if (argc < 2)
     {
-        printf("Usage: ./mc {path}\n");
+        eprintfln("Insufficient amount of arguments provided");
+        printfln("Usage: ./mc {path}");
         exit(EXIT_FAILURE);
     }
 
@@ -232,13 +263,14 @@ int main(int argc, char *argv[])
     char *src = read_file_content(path);
     if (!src)
     {
-        fprintf(stderr, "Couldn't read the file\n");
+        eprintfln("Failed to read the file: %s", path);
         exit(EXIT_FAILURE);
     }
 
     lexer.src = src;
     lexer.head = src;
-
+    lexer.curr_file = path;
+    
     token_t token = {0};
     while ((token = peak()).kind != TK_EOF)
     {
@@ -246,7 +278,7 @@ int main(int argc, char *argv[])
         print_node(node);
         printfln();
     }
-
+    
     return 0;
 }
 

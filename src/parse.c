@@ -37,6 +37,13 @@ node_t *new_var(obj_t *var)
     return node;
 }
 
+node_t *new_str(strview_t str)
+{
+    node_t *node = new_node(ND_STR);
+    node->str = str;
+    return node;
+}
+
 node_t *new_binary(int kind, node_t *lhs, node_t *rhs)
 {
     node_t *node = new_node(kind);
@@ -63,9 +70,11 @@ node_t *prim()
         obj_t *obj = new_obj();
         obj->name = next().identifier;
         return new_var(obj);
+    } else if (peak().kind == TK_STRING)
+    {
+        return new_str(next().str);
     }
     
-    // TODO: Replace this with proper error handling
 err:
     eprintfln("Invalid primary expression");
     exit(1);
@@ -107,17 +116,63 @@ node_t *add()
     return node;
 }
 
-node_t *assign()
+node_t *bitand()
 {
     node_t *node = add();
 
-    while (peak().kind == '=') {
+    while (peak().kind == '&') {
         next();
-        node = new_binary(ND_ASSIGN, node, assign());
+        node = new_binary(ND_BITAND, node, add());
+    }
+    
+    return node;
+}
+
+node_t *bitxor()
+{
+    node_t *node = bitand();
+
+    while (peak().kind == '^') {
+        next();
+        node = new_binary(ND_BITXOR, node, bitand());
+    }
+    
+    return node;
+}
+
+node_t *bitor()
+{
+    node_t *node = bitxor();
+
+    while (peak().kind == '|') {
+        next();
+        node = new_binary(ND_BITOR, node, bitxor());
+    }
+    
+    return node;
+}
+
+node_t *assign()
+{
+    node_t *node = bitor();
+    
+    // TODO: This is not the best way to do it
+    if (peak().kind == '=')
+    {
+        while (peak().kind == '=') {
+            next();
+            node = new_binary(ND_ASSIGN, node, assign());
+        }
+        return node;
+    }
+    
+    if (peak().kind == TK_PUNC)
+    {
+        token_t tk = next();
+        node = new_binary(ND_ASSIGN, node, new_binary(tk.punc, node, bitor()));
     }
 
     return node;
 }
-
 
 
